@@ -9,6 +9,12 @@ from typing import Any, Callable
 
 
 class HealthStatus(Enum):
+    """Severity of a single check or of an aggregated report.
+
+    Ordered worst-to-best for aggregation purposes:
+    ``FAIL > WARN > UNKNOWN > OK``.
+    """
+
     OK = "ok"
     WARN = "warn"
     FAIL = "fail"
@@ -17,27 +23,49 @@ class HealthStatus(Enum):
 
 @dataclass
 class CheckResult:
+    """The outcome of running a single named health check.
+
+    Attributes:
+        name: Identifier of the check that produced this result.
+        status: The resulting :class:`HealthStatus`.
+        message: Optional human-readable detail.
+        duration_ms: Wall-clock time the check took, in milliseconds.
+            Populated automatically by :meth:`HealthMonitor.run`.
+        metadata: Arbitrary extra data attached by the check.
+    """
+
     name: str
     status: HealthStatus
     message: str = ""
     duration_ms: float = 0.0
-    metadata: dict = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class HealthReport:
+    """The aggregated outcome of running one or more checks.
+
+    Attributes:
+        results: One :class:`CheckResult` per check that was run, in run order.
+        overall: The worst status across ``results`` (see :class:`HealthStatus`).
+        checked_at: Unix timestamp of when the report was produced.
+    """
+
     results: list[CheckResult]
     overall: HealthStatus
     checked_at: float = field(default_factory=time.time)
 
     @property
     def ok(self) -> bool:
+        """``True`` only when the overall status is :attr:`HealthStatus.OK`."""
         return self.overall == HealthStatus.OK
 
     def by_status(self, status: HealthStatus) -> list[CheckResult]:
+        """Return the results whose status equals ``status``."""
         return [r for r in self.results if r.status == status]
 
     def summary(self) -> dict[str, str]:
+        """Return a ``{check_name: status_value}`` mapping for the report."""
         return {r.name: r.status.value for r in self.results}
 
 
@@ -57,7 +85,7 @@ class HealthMonitor:
             resp = requests.get("https://api.example.com/health", timeout=2)
             return resp.ok
 
-        @monitor.check("memory_ok", warn_threshold=0.8)
+        @monitor.check("memory_ok")
         def check_memory():
             import psutil
             pct = psutil.virtual_memory().percent / 100
@@ -74,8 +102,13 @@ class HealthMonitor:
     def __init__(self) -> None:
         self._checks: dict[str, Callable[[], Any]] = {}
 
-    def check(self, name: str):
-        """Decorator to register a health check function."""
+    def check(self, name: str) -> Callable[[Callable[[], Any]], Callable[[], Any]]:
+        """Return a decorator that registers a health check under ``name``.
+
+        The decorated function is returned unchanged, so it can still be
+        called directly. Registering a second check with the same ``name``
+        replaces the first.
+        """
 
         def decorator(fn: Callable[[], Any]) -> Callable[[], Any]:
             self._checks[name] = fn
@@ -89,6 +122,7 @@ class HealthMonitor:
         return self
 
     def unregister(self, name: str) -> "HealthMonitor":
+        """Remove a registered check. No-op if ``name`` is not registered."""
         self._checks.pop(name, None)
         return self
 
@@ -135,6 +169,7 @@ class HealthMonitor:
         return report.results[0]
 
     def check_names(self) -> list[str]:
+        """Return the names of all registered checks, in registration order."""
         return list(self._checks.keys())
 
     # ------------------------------------------------------------------
