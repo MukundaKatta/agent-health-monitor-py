@@ -1,6 +1,6 @@
 """Tests for agent-health-monitor-py."""
-import pytest
-from agent_health_monitor import HealthMonitor, HealthReport, CheckResult, HealthStatus
+
+from agent_health_monitor import HealthMonitor, CheckResult, HealthStatus
 
 
 def test_register_and_run_bool_true():
@@ -48,8 +48,10 @@ def test_none_return():
 
 def test_check_result_passthrough():
     m = HealthMonitor()
+
     def chk():
         return CheckResult("manual", HealthStatus.WARN, "watch out")
+
     m.register("manual", chk)
     report = m.run()
     assert report.results[0].status == HealthStatus.WARN
@@ -58,8 +60,10 @@ def test_check_result_passthrough():
 
 def test_exception_becomes_fail():
     m = HealthMonitor()
+
     def bad():
         raise ConnectionError("unreachable")
+
     m.register("bad", bad)
     report = m.run()
     assert report.results[0].status == HealthStatus.FAIL
@@ -167,8 +171,59 @@ def test_report_ok_false_when_fail():
 
 def test_checked_at_set():
     import time
+
     before = time.time()
     m = HealthMonitor()
     m.register("t", lambda: True)
     report = m.run()
     assert report.checked_at >= before
+
+
+def test_check_result_passthrough_gets_duration():
+    m = HealthMonitor()
+
+    def chk():
+        return CheckResult("manual", HealthStatus.WARN, "watch out")
+
+    m.register("manual", chk)
+    result = m.run_one("manual")
+    assert result.duration_ms >= 0.0
+
+
+def test_non_string_non_bool_return_is_ok_with_str_message():
+    m = HealthMonitor()
+    m.register("count", lambda: 42)
+    result = m.run_one("count")
+    assert result.status == HealthStatus.OK
+    assert result.message == "42"
+
+
+def test_run_one_unknown_name_is_unknown():
+    m = HealthMonitor()
+    result = m.run_one("missing")
+    assert result.status == HealthStatus.UNKNOWN
+    assert "not registered" in result.message
+
+
+def test_register_returns_self_for_chaining():
+    m = HealthMonitor()
+    returned = m.register("a", lambda: True).register("b", lambda: True)
+    assert returned is m
+    assert set(m.check_names()) == {"a", "b"}
+
+
+def test_run_preserves_target_order():
+    m = HealthMonitor()
+    m.register("a", lambda: True)
+    m.register("b", lambda: True)
+    m.register("c", lambda: True)
+    report = m.run(names=["c", "a", "b"])
+    assert [r.name for r in report.results] == ["c", "a", "b"]
+
+
+def test_empty_monitor_is_ok():
+    m = HealthMonitor()
+    report = m.run()
+    assert report.results == []
+    assert report.overall == HealthStatus.OK
+    assert report.ok is True

@@ -76,9 +76,11 @@ class HealthMonitor:
 
     def check(self, name: str):
         """Decorator to register a health check function."""
+
         def decorator(fn: Callable[[], Any]) -> Callable[[], Any]:
             self._checks[name] = fn
             return fn
+
         return decorator
 
     def register(self, name: str, fn: Callable[[], Any]) -> "HealthMonitor":
@@ -101,8 +103,13 @@ class HealthMonitor:
         for name in targets:
             fn = self._checks.get(name)
             if fn is None:
-                results.append(CheckResult(name=name, status=HealthStatus.UNKNOWN,
-                                            message="Check not registered"))
+                results.append(
+                    CheckResult(
+                        name=name,
+                        status=HealthStatus.UNKNOWN,
+                        message="Check not registered",
+                    )
+                )
                 continue
             start = time.monotonic()
             try:
@@ -111,8 +118,12 @@ class HealthMonitor:
                 result = self._coerce(name, raw, elapsed)
             except Exception as exc:
                 elapsed = (time.monotonic() - start) * 1000
-                result = CheckResult(name=name, status=HealthStatus.FAIL,
-                                      message=repr(exc), duration_ms=elapsed)
+                result = CheckResult(
+                    name=name,
+                    status=HealthStatus.FAIL,
+                    message=repr(exc),
+                    duration_ms=elapsed,
+                )
             results.append(result)
 
         overall = self._aggregate(results)
@@ -139,12 +150,16 @@ class HealthMonitor:
             status = HealthStatus.OK if raw else HealthStatus.FAIL
             return CheckResult(name=name, status=status, duration_ms=elapsed_ms)
         if isinstance(raw, str):
-            return CheckResult(name=name, status=HealthStatus.OK,
-                                message=raw, duration_ms=elapsed_ms)
+            return CheckResult(
+                name=name, status=HealthStatus.OK, message=raw, duration_ms=elapsed_ms
+            )
         if raw is None:
-            return CheckResult(name=name, status=HealthStatus.OK, duration_ms=elapsed_ms)
-        return CheckResult(name=name, status=HealthStatus.OK,
-                            message=str(raw), duration_ms=elapsed_ms)
+            return CheckResult(
+                name=name, status=HealthStatus.OK, duration_ms=elapsed_ms
+            )
+        return CheckResult(
+            name=name, status=HealthStatus.OK, message=str(raw), duration_ms=elapsed_ms
+        )
 
     @staticmethod
     def _aggregate(results: list[CheckResult]) -> HealthStatus:
